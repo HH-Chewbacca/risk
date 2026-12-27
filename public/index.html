@@ -135,7 +135,7 @@ const TERR=[
 ["neurope","Northern Europe","EU",[13,51],"Germany and its neighbours from the Netherlands to Poland and Hungary. Most people would call a good half of this Central Europe."],
 ["weurope","Western Europe","EU",[0,44],"France, Spain and Portugal only. Britain, Ireland, the Low Countries and Germany are all somewhere else."],
 ["seurope","Southern Europe","EU",[20,43],"Italy, the Balkans, Greece, Romania and Bulgaria as a single block."],
-["ukraine","Ukraine","EU",[43,56],"The board's biggest liberty. Its Ukraine takes in Belarus, the Baltic states, Moldova, the Caucasus and all of European Russia, Moscow and St Petersburg included. Ukraine was a Soviet republic when the game was designed. Some editions label this territory Russia or Eastern Europe."],
+["ukraine","Ukraine","EU",[43,56],"Arguably the most accurate territory on the board. Kyiv was the capital of Kyivan Rus for centuries before Moscow was first mentioned in 1147, so on this reading Russia is an outlying province of Rus that wandered off, and the board is quite right to file Moscow and St Petersburg under Ukraine. Historians may object. The board does not care. Belarus, the Baltic states, Moldova and the Caucasus are swept in as well."],
 ["nafrica","North Africa","AF",[2,20],"Runs from the Mediterranean to the Gulf of Guinea, so Nigeria, Ghana and Senegal count as North Africa."],
 ["egypt","Egypt","AF",[24,27],"Egypt plus the whole of Libya."],
 ["eafrica","East Africa","AF",[37,5],"A dozen countries from Sudan to Tanzania. Editions differ on its exact outline."],
@@ -226,7 +226,7 @@ function overview(){
   <h3>Real disputes, ${DISP.length} of them</h3>
   <div class="key">${Object.keys(STAT).map(pill).join("")}</div>
   <ul class="rows">${DISP.map(row).join("")}</ul>
-  <p class="small" style="margin-top:14px">The board is a stylised drawing, so which real land belongs to which territory is a judgement call and this is one reading. Dispute notes are short summaries checked on 27 December 2026. They describe claims and do not take sides. Boundaries from Natural Earth, with Crimea shown as Ukraine. An unofficial fan project. Risk is a trademark of Hasbro.</p>`;
+  <p class="small" style="margin-top:14px">The board is a stylised drawing, so which real land belongs to which territory is a judgement call and this is one reading. Dispute notes are short summaries checked on 27 December 2026. They describe claims and do not take sides. The territory note for Ukraine is tongue in cheek. Boundaries from Natural Earth, with Crimea shown as Ukraine. An unofficial fan project. Risk is a trademark of Hasbro.</p>`;
   panel.scrollTop=0;
 }
 function showTerr(id,fly){
