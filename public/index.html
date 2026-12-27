@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk board on the real world</title>
+<meta name="claude:search" content="An interactive world map with the 42 territories of the Risk board game laid over real country borders. Tap a territory to see which real countries it swallows and what liberties the board takes, or tap a numbered marker to read a short note on a real territorial dispute in that area. Pinch or scroll to zoom. Printed-atlas look with continent colours, a notes panel and toggles for the overlay, borders, disputes and sea routes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: one-screen app. Map on top (phone) or left (desktop), notes panel beside it. Single printed-atlas theme by choice. */
+  --sea:#d3e0e5; --land:#ebe6d8; --paper:#f7f5ef; --ink:#1c2a31; --muted:#586a72; --rule:#cfd6d6;
+  --fight:#b3261e; --truce:#c26a00; --disp:#7a1f5c; --done:#2c7a58;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif; --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:400 15px/1.45 var(--body);display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 16px;border-bottom:1px solid var(--rule);background:var(--paper)}
+.bar h1{font:700 20px/1.1 var(--display);letter-spacing:.02em;text-transform:uppercase;margin:0 auto 0 0;text-wrap:balance}
+.toggles{display:flex;flex-wrap:wrap;gap:6px}
+.tg{border:1px solid var(--ink);background:transparent;border-radius:3px;padding:3px 9px;font:600 13px/1.3 var(--display);letter-spacing:.04em;text-transform:uppercase;opacity:.45}
+.tg[aria-pressed="true"]{background:var(--ink);color:var(--paper);opacity:1}
+</style>
+<header class="bar">
+  <h1>Risk board on the real world</h1>
+  <div class="toggles">
+    <button class="tg" id="tg-board" aria-pressed="true">Board</button>
+    <button class="tg" id="tg-real" aria-pressed="true">Real borders</button>
+    <button class="tg" id="tg-disputes" aria-pressed="true">Disputes</button>
+    <button class="tg" id="tg-routes" aria-pressed="true">Sea routes</button>
+  </div>
+</header>
+
+<style>
+.main{flex:1;min-height:0;display:flex;flex-direction:column}
+.mapwrap{position:relative;flex:0 0 auto;height:min(46%,66vw);min-height:0;background:var(--sea);border-bottom:1px solid var(--rule)}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#map:active{cursor:grabbing}
+.piece{stroke-width:.5;vector-effect:non-scaling-stroke;cursor:pointer}
+.coast{fill:none;stroke:#5d7480;stroke-width:.5;vector-effect:non-scaling-stroke;pointer-events:none}
+.real{fill:none;stroke:#27353b;stroke-width:.55;stroke-opacity:.6;vector-effect:non-scaling-stroke;pointer-events:none}
+.board{fill:none;stroke:#10181c;stroke-width:1.9;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.route{fill:none;stroke:#10181c;stroke-width:1.3;stroke-dasharray:1 4;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.sel{fill:none;stroke:#fff;stroke-width:4;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.sel2{fill:none;stroke:var(--fight);stroke-width:1.8;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.lbl{font:700 10px var(--display);letter-spacing:.06em;text-transform:uppercase;text-anchor:middle;fill:#10181c;stroke:rgba(255,255,255,.75);stroke-width:.25em;paint-order:stroke;pointer-events:none}
+.mk{cursor:pointer}
+.mk circle{stroke:#fff;stroke-width:1.6}
+.mk text{font:700 8.5px var(--body);fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.mk.on circle{stroke:#10181c;stroke-width:2.6}
+.s-fight{fill:var(--fight)} .s-truce{fill:var(--truce)} .s-disp{fill:var(--disp)} .s-done{fill:var(--done)}
+.no-board .piece{fill:var(--land)!important;stroke:var(--land)!important}
+.no-board .board,.no-board .lbl,.no-real .real,.no-disputes .mk,.no-routes .route,.no-board .route{display:none}
+.zoomer{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:4px}
+.zoomer button{width:34px;height:34px;border:1px solid var(--ink);background:var(--paper);border-radius:3px;font:600 20px/1 var(--display)}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);padding:16px;text-align:center}
+@media (min-width:900px){
+  .main{flex-direction:row}
+  .mapwrap{flex:1 1 auto;height:auto;border-bottom:0;border-right:1px solid var(--rule)}
+}
+</style>
+<div class="main">
+  <div class="mapwrap">
+    <svg id="map" role="img" aria-label="World map with Risk board territories laid over real borders"></svg>
+    <div class="loading" id="loading">Drawing the map…</div>
+    <div class="zoomer">
+      <button id="zin" aria-label="Zoom in">+</button>
+      <button id="zout" aria-label="Zoom out">−</button>
+      <button id="zhome" aria-label="Show whole world">⌂</button>
+    </div>
+  </div>
+
+<style>
+.panel{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 28px;-webkit-overflow-scrolling:touch}
+@media (min-width:900px){.panel{flex:0 0 400px;padding:18px 20px 32px}}
+.panel h2{font:700 26px/1.05 var(--display);text-transform:uppercase;letter-spacing:.02em;margin:0 0 4px;text-wrap:balance}
+.panel h3{font:600 13px/1.2 var(--display);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 6px}
+.panel p{margin:0 0 10px;max-width:62ch}
+.back{border:0;background:none;padding:0;margin:0 0 10px;font:600 13px var(--display);letter-spacing:.06em;text-transform:uppercase;text-decoration:underline;text-underline-offset:3px}
+.chip{display:inline-block;font:600 12px/1.5 var(--display);letter-spacing:.06em;text-transform:uppercase;padding:0 7px;border-radius:2px;color:#10181c}
+.pill{display:inline-flex;align-items:center;gap:5px;font:600 12px/1.5 var(--display);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.pill i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.b-fight{background:var(--fight)} .b-truce{background:var(--truce)} .b-disp{background:var(--disp)} .b-done{background:var(--done)}
+.rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.rows li{border-bottom:1px solid var(--rule)}
+.row{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:7px 0}
+.row .n{font:600 13px var(--display);color:var(--muted);font-variant-numeric:tabular-nums}
+.row:hover .t{text-decoration:underline}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 4px}
+.conts{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 4px}
+.tbtns{display:flex;flex-wrap:wrap;gap:6px}
+.tbtn{border:1px solid var(--ink);background:none;border-radius:3px;padding:2px 8px;font:600 13px var(--display);letter-spacing:.04em;text-transform:uppercase}
+.small{font-size:13px;color:var(--muted)}
+</style>
+  <aside class="panel" id="panel" aria-live="polite">
+    <h2>Forty-two territories, one real planet</h2>
+    <p>The coloured blocks are the board's territories, fitted to real coastlines. The thin lines are today's country borders. Tap a block to see what the board swallows, or a numbered marker for a real dispute.</p>
+    <p class="small">Loading notes…</p>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const CONT={NA:{n:"North America",h:44,s:68},SA:{n:"South America",h:8,s:58},EU:{n:"Europe",h:212,s:46},AF:{n:"Africa",h:28,s:36},AS:{n:"Asia",h:108,s:30},AU:{n:"Australia",h:282,s:30}};
+// id, name, continent, label [lon,lat], what the board does
+const TERR=[
+["alaska","Alaska","NA",[-152,64],"The US state, more or less as it is. The board links it to Kamchatka across the Bering Strait, the one route that wraps round the edge of the map."],
+["nwt","Northwest Territory","NA",[-112,65],"Named after one Canadian territory but covering three: Yukon, the Northwest Territories and Nunavut, which was only created in 1999, four decades after the game appeared."],
+["greenland","Greenland","NA",[-41,73],"Counted as North America, which is fair geographically. Politically it is a self-governing part of the Kingdom of Denmark. The board joins it to three Canadian territories and to Iceland."],
+["alberta","Alberta","NA",[-121,56],"Alberta swallows British Columbia, so a landlocked prairie province ends up with Canada's whole Pacific coast."],
+["ontario","Ontario","NA",[-90,51],"Stretched west over Manitoba and Saskatchewan, which is what lets it touch both halves of the United States as it does on the board."],
+["quebec","Quebec","NA",[-71,52],"Takes the four Atlantic provinces and Labrador with it. Some editions call it Eastern Canada."],
+["wus","Western United States","NA",[-115,40],"The eleven states from the Rockies to the Pacific. The board's dividing line is vague, so this is one reasonable reading of it."],
+["eus","Eastern United States","NA",[-84,35],"Everything from the Great Plains to the Atlantic. Texas is included, which is how this territory reaches Central America."],
+["camerica","Central America","NA",[-101,23],"Mostly Mexico, which is in North America, not Central America. The Caribbean islands are lumped in as well."],
+["venezuela","Venezuela","SA",[-68,6],"Named for Venezuela, though Colombia makes up as much of it, and Guyana, Suriname and French Guiana come along too."],
+["peru","Peru","SA",[-72,-11],"Peru with Ecuador and Bolivia folded in."],
+["brazil","Brazil","SA",[-52,-9],"The one very large country the board leaves roughly alone."],
+["argentina","Argentina","SA",[-66,-36],"Chile, Uruguay and Paraguay all vanish into Argentina. So do the Falkland Islands, which settles on cardboard an argument that is very much open."],
+["iceland","Iceland","EU",[-18.5,65],"Itself. Its job on the board is to be a stepping stone between Greenland, Britain and Scandinavia."],
+["gb","Great Britain","EU",[-3,53.5],"Great Britain is one island and the territory covers two. The whole of Ireland, independent well before the game was invented, is folded in."],
+["scandinavia","Scandinavia","EU",[16,63],"Norway and Sweden plus Finland, which is Nordic but not Scandinavian. Denmark, which is Scandinavian, sits in Northern Europe."],
+["neurope","Northern Europe","EU",[13,51],"Germany and its neighbours from the Netherlands to Poland and Hungary. Most people would call a good half of this Central Europe."],
+["weurope","Western Europe","EU",[0,44],"France, Spain and Portugal only. Britain, Ireland, the Low Countries and Germany are all somewhere else."],
+["seurope","Southern Europe","EU",[20,43],"Italy, the Balkans, Greece, Romania and Bulgaria as a single block."],
+["ukraine","Ukraine","EU",[43,56],"The board's biggest liberty. Its Ukraine takes in Belarus, the Baltic states, Moldova, the Caucasus and all of European Russia, Moscow and St Petersburg included. Ukraine was a Soviet republic when the game was designed. Some editions label this territory Russia or Eastern Europe."],
+["nafrica","North Africa","AF",[2,20],"Runs from the Mediterranean to the Gulf of Guinea, so Nigeria, Ghana and Senegal count as North Africa."],
+["egypt","Egypt","AF",[24,27],"Egypt plus the whole of Libya."],
+["eafrica","East Africa","AF",[37,5],"A dozen countries from Sudan to Tanzania. Editions differ on its exact outline."],
+["congo","Congo","AF",[21,-1],"Both Congos with Cameroon, Gabon and the Central African Republic. Some boards call it Central Africa."],
+["safrica","South Africa","AF",[24,-23],"Ten countries from Angola and Mozambique southwards, all under one country's name."],
+["madagascar","Madagascar","AF",[46.8,-19.5],"Itself, with sea routes to East Africa and South Africa."],
+["ural","Ural","AS",[66,60],"A mountain range lends its name to what is really western Siberia."],
+["siberia","Siberia","AS",[93,62],"The real Siberia is far bigger. It also covers most of what the board calls Ural, Yakutsk and Irkutsk."],
+["yakutsk","Yakutsk","AS",[122,66],"Named after a city. The land is the Sakha Republic, the largest subnational region on earth."],
+["irkutsk","Irkutsk","AS",[111,54],"Another city name, here covering the country round Lake Baikal and along the Amur."],
+["kamchatka","Kamchatka","AS",[152,61],"A peninsula's name spread over the whole Russian Far East, from Vladivostok to the Bering Strait."],
+["mongolia","Mongolia","AS",[112,45],"A landlocked country given a coastline. The board's Mongolia runs to the Pacific, taking Manchuria and Inner Mongolia from China. The Korean peninsula has no territory of its own and is placed here."],
+["japan","Japan","AS",[138.5,36.5],"Itself, linked by sea to Kamchatka and Mongolia."],
+["afghanistan","Afghanistan","AS",[65,44],"Reaches north almost to the Urals and covers all five Central Asian republics. Kazakhstan alone is about four times the size of the real Afghanistan."],
+["china","China","AS",[101,32],"Loses its north-east to Mongolia and gains Taiwan without comment. Tibet and Xinjiang are simply part of the block."],
+["india","India","AS",[78,22],"Drawn like a map from before 1947. Pakistan and Bangladesh are inside India, and Nepal, Bhutan and Sri Lanka come with them."],
+["siam","Siam","AS",[102,16],"A name Thailand dropped in 1939, used here for the whole of mainland South-East Asia: Myanmar, Laos, Cambodia, Vietnam and peninsular Malaysia."],
+["mideast","Middle East","AS",[45,28],"Istanbul to Aden in one piece. Turkey, Iran and the Arab states are merged, and Israel and the Palestinian territories are not distinguished at all."],
+["indonesia","Indonesia","AU",[113,-1],"Takes all of Borneo, so Brunei and Malaysia's Sabah and Sarawak go with it. The Philippines has no territory of its own and is placed here."],
+["newguinea","New Guinea","AU",[142,-6],"The whole island as one territory. In reality the western half is Indonesian and the eastern half is Papua New Guinea."],
+["waustralia","Western Australia","AU",[125,-25],"The real state plus the Northern Territory and South Australia."],
+["eaustralia","Eastern Australia","AU",[146,-27],"Queensland, New South Wales, Victoria and Tasmania. New Zealand is not on the board at all."]
+].map(([id,name,c,ll,note])=>({id,name,c,ll,note,short:{wus:"Western US",eus:"Eastern US",nwt:"NW Territory",waustralia:"W. Australia",eaustralia:"E. Australia"}[id]||name}));
+const TBY=Object.fromEntries(TERR.map(t=>[t.id,t]));
+const STAT={fight:"Active fighting",truce:"Ceasefire line",disp:"Disputed",done:"Settled"};
+// name, [lon,lat], territories, status, parties, note
+const DISP=[
+["Hans Island",[-66.45,80.83],["greenland","nwt"],"done","Canada · Denmark","A bare rock between Greenland and Ellesmere Island, argued over for decades with flags and bottles of whisky. In 2022 the two countries split it down the middle, creating a land border between Canada and Denmark."],
+["Greenland",[-45,67],["greenland"],"disp","Denmark · United States","In January 2026 the US president demanded that Denmark hand Greenland over and threatened force, then withdrew the threat within weeks. A US–Danish security agreement followed in September 2026. Denmark and Greenland both say sovereignty is not negotiable."],
+["Northwest Passage and Beaufort Sea",[-134,70.8],["alaska","nwt"],"disp","Canada · United States","Canada treats the Northwest Passage as internal waters. The United States calls it an international strait. The two also draw the Alaska–Yukon sea boundary differently, leaving a contested wedge of the Beaufort Sea."],
+["Machias Seal Island",[-67.1,44.5],["eus","quebec"],"disp","Canada · United States","A small island off Maine and New Brunswick claimed by both countries. Canada keeps a staffed lighthouse on it. The lobster grounds around it are the real prize."],
+["Belize–Guatemala",[-89,16.6],["camerica"],"disp","Belize · Guatemala","Guatemala has long claimed a large part of Belize. Both countries voted in referendums to send the question to the International Court of Justice, which took the case in 2019."],
+["Essequibo",[-59.6,6.2],["venezuela"],"disp","Guyana · Venezuela","Venezuela claims about two thirds of Guyana and rejects the 1899 arbitration that drew the border. The International Court of Justice heard the case in May 2026 and a ruling was expected around the turn of the year. Venezuela says it will not accept it. On the board Guyana is inside Venezuela anyway."],
+["New River Triangle",[-57.6,2.6],["venezuela"],"disp","Guyana · Suriname","A patch of rainforest between two headwaters of the Courantyne. Guyana holds it and Suriname claims it."],
+["Bolivia's lost coast",[-70,-22.5],["peru","argentina"],"done","Bolivia · Chile","Bolivia lost its coastline to Chile in the War of the Pacific (1879–84) and still wants sea access. In 2018 the International Court of Justice ruled that Chile has no duty to negotiate it. The grievance remains political."],
+["Falkland Islands / Malvinas",[-59,-51.7],["argentina"],"disp","United Kingdom · Argentina","Run by Britain, claimed by Argentina, fought over in 1982. Islanders voted almost unanimously in 2013 to stay British. The board quietly files the islands under Argentina."],
+["Gibraltar",[-5.35,36.14],["weurope"],"disp","United Kingdom · Spain","British since the Treaty of Utrecht in 1713 and still claimed by Spain. A 2025 agreement eased the border crossing without touching the sovereignty question."],
+["Ceuta and Melilla",[-3.6,35.4],["weurope","nafrica"],"disp","Spain · Morocco","Two Spanish cities on the African coast that Morocco regards as occupied. The board's Western Europe–North Africa crossing runs right past them."],
+["Kosovo",[20.9,42.6],["seurope"],"disp","Kosovo · Serbia","Declared independence in 2008. About a hundred states recognise it. Serbia, Russia, China and five EU members do not."],
+["Aegean Sea",[25.6,37.4],["seurope","mideast"],"disp","Greece · Turkey","Long-running arguments over seabed, airspace and uninhabited islets that brought the two NATO members close to war in 1996. The board's Southern Europe–Middle East boundary runs through the middle."],
+["Cyprus",[33.4,35.15],["mideast"],"truce","Republic of Cyprus · Turkish Cypriot north","Divided since 1974 by a UN buffer zone. Only Turkey recognises the northern administration. The board puts the whole island in the Middle East."],
+["Transnistria",[29.5,47.3],["ukraine"],"truce","Moldova · breakaway region","A strip along the Dniester that broke from Moldova in 1992 and hosts Russian troops. No UN member recognises it."],
+["Ukraine: Crimea and the occupied regions",[35.3,46.6],["ukraine"],"fight","Ukraine · Russia","Russia annexed Crimea in 2014 and claimed four more Ukrainian regions in 2022. It holds roughly a fifth of the country, and almost no other state recognises any of it as Russian. Fighting continued through December 2026 and talks have not settled the territorial question. On the board both sides of the front line sit inside the one territory called Ukraine."],
+["Abkhazia and South Ossetia",[42.6,42.7],["ukraine"],"truce","Georgia · Russia","Two regions that broke from Georgia in the 1990s. Russia recognised them as states after the 2008 war. Georgia and most of the world call them occupied."],
+["Nagorno-Karabakh",[46.7,39.8],["ukraine"],"done","Azerbaijan · Armenia","Held by ethnic Armenian forces for thirty years, retaken by Azerbaijan in 2023, after which nearly all its Armenian population left. The two governments initialled a peace agreement in 2025."],
+["Western Sahara",[-13.5,24.5],["nafrica"],"disp","Morocco · Polisario Front","Morocco controls about four fifths and claims the rest. The Polisario Front wants independence. A 2025 Security Council resolution made Morocco's autonomy plan the basis for talks, and the UN peacekeeping mission ended in autumn 2026 with the status still unresolved."],
+["Aouzou Strip",[18.5,22],["nafrica","egypt"],"done","Chad · Libya","Libya occupied this band of northern Chad in the 1970s. The International Court of Justice awarded it to Chad in 1994 and Libya withdrew. It sits on the board's North Africa–Egypt line."],
+["Bakassi Peninsula",[8.6,4.7],["nafrica","congo"],"done","Cameroon · Nigeria","An oil-rich peninsula the International Court of Justice awarded to Cameroon in 2002. Nigeria completed the handover in 2008. It marks the board's North Africa–Congo boundary on this map."],
+["Hala'ib Triangle and Bir Tawil",[35,22.2],["egypt","eafrica"],"disp","Egypt · Sudan","Two colonial-era lines disagree. Both countries claim Hala'ib, which Egypt runs. Neither claims Bir Tawil next door, one of the few unclaimed pieces of land on earth. This is the board's Egypt–East Africa border."],
+["Badme",[37.9,14.7],["eafrica"],"disp","Eritrea · Ethiopia","The village that sparked the 1998–2000 war. A boundary commission gave it to Eritrea. Ethiopia accepted that in 2018 but the border has never been fully marked out."],
+["Abyei",[28.6,9.6],["eafrica"],"disp","Sudan · South Sudan","Left undecided when South Sudan became independent in 2011. A promised referendum has never been held and UN troops patrol the area."],
+["Ilemi Triangle",[35.3,4.8],["eafrica"],"disp","Kenya · South Sudan","Grazing land where several colonial lines overlap. Kenya administers it and South Sudan claims it."],
+["Somaliland",[45.5,9.8],["eafrica"],"disp","Somaliland · Somalia","Self-governing since 1991 and claimed by Somalia. Israel became the first UN member to recognise it in December 2025. By autumn 2026 no other state had followed."],
+["Scattered Islands",[42.7,-17.05],["madagascar"],"disp","France · Madagascar","Tiny islands around Madagascar that France kept at independence in 1960. Madagascar claims them, backed by a 1979 UN General Assembly resolution."],
+["Golan Heights",[35.8,33],["mideast"],"disp","Israel · Syria","Taken from Syria in 1967 and annexed by Israel in 1981. The United States recognised the annexation in 2019. Almost no one else has."],
+["Palestinian territories",[35.2,31.8],["mideast"],"disp","Israel · Palestine","The West Bank, East Jerusalem and Gaza, occupied by Israel since 1967. More than 150 UN members recognise a State of Palestine. Its borders have never been agreed."],
+["Abu Musa and the Tunbs",[55,25.9],["mideast"],"disp","Iran · United Arab Emirates","Three islands near the Strait of Hormuz that Iran took in 1971, days before the UAE was formed. The UAE still claims them."],
+["Durand Line",[70.3,33],["afghanistan","india"],"disp","Afghanistan · Pakistan","Drawn by British India in 1893 and never accepted by any Afghan government as the border with Pakistan. It is the board's Afghanistan–India boundary."],
+["Kashmir",[75.6,34.6],["india","china"],"disp","India · Pakistan · China","Divided since 1947 between India and Pakistan along the Line of Control, with China holding the north-east. Both India and Pakistan claim it whole. They fought a brief air and missile exchange in May 2025."],
+["Arunachal Pradesh and Aksai Chin",[94.5,28.2],["india","china"],"disp","India · China","India governs Arunachal Pradesh, which China calls South Tibet. China holds Aksai Chin, which India claims. They fought a war over the border in 1962 and soldiers died in a clash in 2020."],
+["Taiwan",[121,23.7],["china"],"disp","People's Republic of China · Taiwan","Governed separately from the mainland since 1949. Beijing claims it as a province. Only a handful of states recognise Taipei. The board draws it as part of China without a line."],
+["South China Sea",[114,11],["china","siam","indonesia"],"disp","China · Vietnam · Philippines · Malaysia · Brunei · Taiwan","Overlapping claims to the Spratly and Paracel islands and the water round them. A 2016 arbitration ruling went against China's sweeping claim. China rejects it."],
+["Thai–Cambodian border",[104.3,14.3],["siam"],"truce","Thailand · Cambodia","A colonial-era border left temples and villages contested. Fighting in 2025 killed at least 150 people and displaced close to a million. A shaky ceasefire has held since 27 December 2025, with Thai troops still in places Cambodia claims. On the board it is all Siam."],
+["Sabah",[117,5.5],["indonesia"],"disp","Malaysia · Philippines","Part of Malaysia since 1963. The Philippines keeps a dormant claim inherited from the Sultanate of Sulu."],
+["West Papua",[137.5,-4],["newguinea"],"disp","Indonesia · Papuan independence movement","Indonesia took over the western half of New Guinea in the 1960s after a disputed vote. A low-level independence conflict has continued ever since."],
+["Korean peninsula",[127.2,38.1],["mongolia"],"truce","North Korea · South Korea","Split in 1945 and frozen by the 1953 armistice. No peace treaty has ever been signed."],
+["Dokdo / Takeshima",[131.87,37.24],["mongolia","japan"],"disp","South Korea · Japan","Two rocky islets held by South Korea and claimed by Japan."],
+["Senkaku / Diaoyu Islands",[123.5,25.8],["japan","china"],"disp","Japan · China · Taiwan","Uninhabited islands administered by Japan and claimed by both China and Taiwan."],
+["Kuril Islands",[146.8,44.4],["kamchatka","japan"],"disp","Russia · Japan","Soviet forces took the four southernmost islands in 1945. Japan calls them its Northern Territories, and the two countries have never signed a peace treaty. The board's Kamchatka–Japan sea route crosses them."]
+].map(([name,ll,terr,stat,parties,note],i)=>({n:i+1,name,ll,terr,stat,parties,note}));
+// board sea routes
+const ROUTES=[[[-166,65],[177,65]],[[-73,78],[-80,76]],[[-52,62],[-64,59.5]],[[-36,66],[-24,65.5]],[[-18,63.5],[-6,58.3]],[[-14,65],[5.5,62]],[[-1.5,58],[5.5,59.5]],[[1.6,52.6],[4.4,52.3]],[[-1.2,50.6],[-1.3,49.5]],[[-5.6,36.05],[-5.5,35.85]],[[12.6,37.7],[10.6,37.1]],[[24,35],[24,32]],[[-35.2,-6],[-13.5,9.3]],[[43.2,11.8],[43.5,12.9]],[[40.5,-10.5],[48.5,-13.5]],[[35.5,-22.5],[43.5,-22.5]],[[142,45.4],[142.5,46.8]],[[130.3,33.6],[129.2,35]],[[100.6,3],[99.6,3.5]],[[124,-10],[125.5,-14.3]],[[142.5,-9.3],[142.5,-10.8]],[[137.5,-8.3],[132.8,-11.4]]];
+
+const W=1000;let H=500,k=1,sel=null,selD=null;
+const svg=d3.select("#map"),panel=document.getElementById("panel");
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function fill(t){if(!t)return "#c9c8c0";const T=TBY[t],C=CONT[T.c],i=TERR.filter(x=>x.c===T.c).indexOf(T);return `hsl(${C.h+((i%3)-1)*7} ${C.s}% ${60+(i*5)%17}%)`;}
+const pill=s=>`<span class="pill"><i class="b-${s}"></i>${STAT[s]}</span>`;
+const row=d=>`<li><button class="row" data-d="${d.n}"><span class="n">${d.n}</span><span class="t">${esc(d.name)}</span>${pill(d.stat)}</button></li>`;
+let inside={},proj,path,zoom,gz,topo;
+
+function overview(){
+  panel.innerHTML=`<h2>Forty-two territories, one real planet</h2>
+  <p>The coloured blocks are the board's territories, fitted to real coastlines. The thin lines are today's country borders. Tap a block to see what the board swallows, or a numbered marker for a real dispute in that area.</p>
+  <div class="conts">${Object.values(CONT).map(c=>`<span class="chip" style="background:hsl(${c.h} ${c.s}% 68%)">${c.n}</span>`).join("")}<span class="chip" style="background:#c9c8c0">Not on the board</span></div>
+  <h3>The board's biggest liberties</h3>
+  <div class="tbtns">${["ukraine","mongolia","afghanistan","india","gb","argentina","siam","nafrica"].map(t=>`<button class="tbtn" data-t="${t}">${TBY[t].name}</button>`).join("")}</div>
+  <h3>Real disputes, ${DISP.length} of them</h3>
+  <div class="key">${Object.keys(STAT).map(pill).join("")}</div>
+  <ul class="rows">${DISP.map(row).join("")}</ul>
+  <p class="small" style="margin-top:14px">The board is a stylised drawing, so which real land belongs to which territory is a judgement call and this is one reading. Dispute notes are short summaries checked on 27 December 2026. They describe claims and do not take sides. Boundaries from Natural Earth, with Crimea shown as Ukraine. An unofficial fan project. Risk is a trademark of Hasbro.</p>`;
+  panel.scrollTop=0;
+}
+function showTerr(id,fly){
+  sel=id;selD=null;const T=TBY[id],C=CONT[T.c];
+  const here=DISP.filter(d=>d.terr.includes(id));
+  panel.innerHTML=`<button class="back" data-home="1">All notes</button>
+  <h2>${esc(T.name)}</h2><span class="chip" style="background:hsl(${C.h} ${C.s}% 68%)">${C.n}</span>
+  <h3>What the board does</h3><p>${esc(T.note)}</p>
+  <h3>Real countries inside</h3><p>${(inside[id]||[]).map(esc).join(", ")}.</p>
+  <h3>Real disputes here</h3>${here.length?`<ul class="rows">${here.map(row).join("")}</ul>`:`<p class="small">None marked on this map.</p>`}`;
+  panel.scrollTop=0;drawSel();
+  if(fly){const g=topojson.merge(topo,topo.objects.w.geometries.filter(x=>x.properties.t===id));const b=path.bounds(g);let w=b[1][0]-b[0][0],h=b[1][1]-b[0][1];if(w>W*.6){w=120;b[0][0]=proj(T.ll)[0]-60;b[1][0]=b[0][0]+120;}flyTo((b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2,Math.min(9,.7/Math.max(w/W,h/H)));}
+}
+function showDisp(n,fly){
+  const d=DISP[n-1];selD=n;sel=null;
+  panel.innerHTML=`<button class="back" data-home="1">All notes</button>
+  <h2>${esc(d.name)}</h2>${pill(d.stat)}
+  <p class="small" style="margin-top:6px">${esc(d.parties)}</p>
+  <p>${esc(d.note)}</p>
+  <h3>On the board</h3><div class="tbtns">${d.terr.map(t=>`<button class="tbtn" data-t="${t}">${TBY[t].name}</button>`).join("")}</div>`;
+  panel.scrollTop=0;drawSel();
+  if(fly){const p=proj(d.ll);flyTo(p[0],p[1],Math.max(k,5));}
+}
+function showOff(name){sel=null;selD=null;drawSel();
+  panel.innerHTML=`<button class="back" data-home="1">All notes</button><h2>${esc(name)}</h2><span class="chip" style="background:#c9c8c0">Not on the board</span><p style="margin-top:10px">The board has no territory for this place. New Zealand, Hawaii and most Pacific and Atlantic islands are simply left off.</p>`;}
+panel.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.home){sel=null;selD=null;drawSel();overview();}
+  else if(b.dataset.d)showDisp(+b.dataset.d,true);
+  else if(b.dataset.t)showTerr(b.dataset.t,true);});
+
+function drawSel(){
+  const g=sel?topojson.merge(topo,topo.objects.w.geometries.filter(x=>x.properties.t===sel)):null;
+  gz.select(".sel").attr("d",g?path(g):null);gz.select(".sel2").attr("d",g?path(g):null);
+  gz.selectAll(".mk").classed("on",d=>d.n===selD);
+}
+function flyTo(x,y,s){const t=d3.zoomIdentity.translate(W/2,H/2).scale(s).translate(-x,-y);
+  const rm=matchMedia("(prefers-reduced-motion:reduce)").matches;(rm?svg:svg.transition().duration(650)).call(zoom.transform,t);}
+function sizes(){
+  const r=svg.node().getBoundingClientRect(),ppu=Math.min(r.width/W,r.height/H)||1;
+  const fpx=Math.min(Math.max(6.5,10*ppu)*Math.sqrt(k),15);
+  gz.selectAll(".lbl").style("font-size",(fpx/(ppu*k))+"px").style("display",ppu*k<.72?"none":null);
+  const ms=Math.min(1.4,.6+.13*k)/(ppu*k);
+  gz.selectAll(".mk").attr("transform",d=>`translate(${d.p[0]},${d.p[1]}) scale(${ms})`);
+}
+function init(t){
+  topo=t;const fc=topojson.feature(topo,topo.objects.w);
+  proj=d3.geoNaturalEarth1().fitWidth(W,fc);path=d3.geoPath(proj);
+  H=Math.ceil(path.bounds(fc)[1][1])+8;svg.attr("viewBox",`0 0 ${W} ${H}`);
+  const seen={};fc.features.forEach(f=>{const p=f.properties;if(!p.t)return;(seen[p.c]=seen[p.c]||new Set()).add(p.t);});
+  for(const c in seen)for(const tt of seen[c])(inside[tt]=inside[tt]||[]).push(seen[c].size>1?`${c} (part)`:c);
+  for(const tt in inside)inside[tt].sort();
+  gz=svg.append("g");
+  gz.append("g").selectAll("path").data(fc.features).join("path").attr("class","piece").attr("d",path)
+    .style("fill",d=>fill(d.properties.t)).style("stroke",d=>fill(d.properties.t))
+    .on("click",(e,d)=>d.properties.t?showTerr(d.properties.t):showOff(d.properties.c));
+  const O=topo.objects.w;
+  gz.append("path").attr("class","coast").attr("d",path(topojson.mesh(topo,O,(a,b)=>a===b)));
+  gz.append("path").attr("class","real").attr("d",path(topojson.mesh(topo,O,(a,b)=>a!==b&&a.properties.c!==b.properties.c)));
+  gz.append("path").attr("class","board").attr("d",path(topojson.mesh(topo,O,(a,b)=>a!==b&&a.properties.t!==b.properties.t)));
+  gz.append("g").selectAll("path").data(ROUTES).join("path").attr("class","route").attr("d",d=>path({type:"LineString",coordinates:d}));
+  gz.append("path").attr("class","sel");gz.append("path").attr("class","sel2");
+  gz.append("g").selectAll("text").data(TERR).join("text").attr("class","lbl").attr("x",d=>proj(d.ll)[0]).attr("y",d=>proj(d.ll)[1]).text(d=>d.short);
+  DISP.forEach(d=>d.p=proj(d.ll));
+  const mk=gz.append("g").selectAll("g").data(DISP).join("g").attr("class","mk").attr("tabindex",0).attr("role","button").attr("aria-label",d=>d.name)
+    .on("click",(e,d)=>{e.stopPropagation();showDisp(d.n);}).on("keydown",(e,d)=>{if(e.key==="Enter")showDisp(d.n);});
+  mk.append("circle").attr("r",8).attr("class",d=>"s-"+d.stat);mk.append("text").text(d=>d.n);
+  zoom=d3.zoom().scaleExtent([1,22]).translateExtent([[-40,-40],[W+40,H+40]]).on("zoom",e=>{gz.attr("transform",e.transform);if(e.transform.k!==k){k=e.transform.k;sizes();}});
+  svg.call(zoom).on("dblclick.zoom",null);
+  d3.select("#zin").on("click",()=>svg.transition().duration(250).call(zoom.scaleBy,1.8));
+  d3.select("#zout").on("click",()=>svg.transition().duration(250).call(zoom.scaleBy,1/1.8));
+  d3.select("#zhome").on("click",()=>svg.transition().duration(400).call(zoom.transform,d3.zoomIdentity));
+  for(const [id,cls] of [["tg-board","no-board"],["tg-real","no-real"],["tg-disputes","no-disputes"],["tg-routes","no-routes"]])
+    document.getElementById(id).addEventListener("click",e=>{const on=e.currentTarget.getAttribute("aria-pressed")!=="true";e.currentTarget.setAttribute("aria-pressed",on);svg.classed(cls,!on);});
+  addEventListener("resize",sizes);sizes();
+  document.getElementById("loading").remove();overview();
+}
+fetch("world.json").then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(init)
+  .catch(()=>{document.getElementById("loading").textContent="The map data did not load. Reload the page to try again.";});
+</script>
+</body>
+</html>
